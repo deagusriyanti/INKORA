@@ -2,112 +2,119 @@
 @section('title', 'Input Pembayaran')
 
 @section('content')
+    @php
+        $selectedInvoiceId = old('invoice_id', request('invoice_id', $invoice->id ?? null));
+    @endphp
+
     <div class="row justify-content-center">
         <div class="col-lg-8">
-            <div class="card">
-                <div class="card-header d-flex justify-content-between align-items-center">
-                    <div>
-                        <h5 class="fw-bold mb-0">Input Pembayaran Baru</h5>
-                        <small class="text-muted">Catat pembayaran DP, cicilan, atau pelunasan tagihan customer</small>
-                    </div>
-                    <a href="{{ route('payments.index') }}" class="btn btn-sm btn-light border rounded-3">Kembali</a>
+            @if ($errors->any())
+                <div class="alert alert-danger rounded-3 mb-3">
+                    <div class="fw-semibold mb-1">Periksa kembali data yang dimasukkan:</div>
+                    <ul class="mb-0 ps-3">
+                        @foreach ($errors->all() as $error)
+                            <li>{{ $error }}</li>
+                        @endforeach
+                    </ul>
                 </div>
+            @endif
 
+            <div class="card border-0 shadow-sm rounded-4">
+                <div class="card-header d-flex justify-content-between align-items-center">
+                    <h5 class="fw-bold mb-0">Input Pembayaran Baru</h5>
+                    <a href="{{ \Illuminate\Support\Facades\Route::has('payments.index') ? route('payments.index') : route('invoices.index') }}"
+                        class="btn btn-sm btn-light border rounded-3">Kembali</a>
+                </div>
                 <div class="card-body p-4">
                     <form action="{{ route('payments.store') }}" method="POST">
                         @csrf
 
-                        <div class="mb-3">
-                            <label class="form-label fw-semibold">Pilih Nomor Invoice <span
-                                    class="text-danger">*</span></label>
-                            <select name="invoice_id" id="invoiceSelect" class="form-select rounded-3" required>
-                                <option value="">-- Pilih Invoice Belum Lunas --</option>
-                                @foreach ($invoices as $inv)
-                                    <option value="{{ $inv->id }}"
-                                        data-customer="{{ $inv->order->customer->customer_name ?? '-' }}"
-                                        data-order="{{ $inv->order->order_number ?? '-' }}"
-                                        data-total="{{ $inv->total_amount }}"
-                                        data-paid="{{ $inv->paid_amount }}"
-                                        data-remaining="{{ $inv->remaining_amount }}"
-                                        {{ old('invoice_id', $selectedInvoice?->id) == $inv->id ? 'selected' : '' }}>
-                                        {{ $inv->invoice_number }} - {{ $inv->order->customer->customer_name ?? '-' }}
-                                        (Sisa: Rp {{ number_format($inv->remaining_amount, 0, ',', '.') }})
-                                    </option>
-                                @endforeach
-                            </select>
-                        </div>
-
-                        <div id="invoiceSummaryBox" class="p-3 bg-light rounded-3 border mb-4 d-none">
-                            <div class="row g-2 small">
-                                <div class="col-sm-6">
-                                    <div class="text-muted">Customer / No. Pesanan</div>
-                                    <div class="fw-bold" id="sumCustomer">-</div>
-                                </div>
-                                <div class="col-sm-6 text-sm-end">
-                                    <div class="text-muted">Total Tagihan</div>
-                                    <div class="fw-semibold" id="sumTotal">Rp 0</div>
-                                </div>
-                                <div class="col-6">
-                                    <div class="text-muted">Sudah Dibayar</div>
-                                    <div class="text-success fw-semibold" id="sumPaid">Rp 0</div>
-                                </div>
-                                <div class="col-6 text-end">
-                                    <div class="text-muted">Sisa Tagihan</div>
-                                    <div class="text-danger fw-bold fs-6" id="sumRemaining">Rp 0</div>
-                                </div>
+                        @if (isset($invoices) && count($invoices) > 0)
+                            <div class="mb-3">
+                                <label class="form-label fw-semibold">Tagihan / Nota <span class="text-danger">*</span></label>
+                                <select name="invoice_id" id="invoiceSelect" class="form-select rounded-3" required>
+                                    <option value="">-- Pilih Tagihan --</option>
+                                    @foreach ($invoices as $inv)
+                                        @php
+                                            $invNumber = $inv->invoice_number
+                                                ?? $inv->number
+                                                ?? $inv->code
+                                                ?? ('INV-' . str_pad($inv->id, 4, '0', STR_PAD_LEFT));
+                                            $custName = $inv->customer->name
+                                                ?? $inv->customer->customer_name
+                                                ?? $inv->order->customer->name
+                                                ?? $inv->order->customer->customer_name
+                                                ?? '-';
+                                            $invTotal = (float) ($inv->total_amount ?? $inv->total ?? $inv->amount ?? 0);
+                                            $invPaid = isset($inv->paid_amount)
+                                                ? (float) $inv->paid_amount
+                                                : (float) ($inv->payments ?? collect())->sum(fn($p) => (float) ($p->amount ?? $p->paid_amount ?? 0));
+                                            $invRemaining = isset($inv->remaining_amount)
+                                                ? (float) $inv->remaining_amount
+                                                : max($invTotal - $invPaid, 0);
+                                        @endphp
+                                        <option value="{{ $inv->id }}" data-remaining="{{ $invRemaining }}"
+                                            @selected((string) $selectedInvoiceId === (string) $inv->id)>
+                                            {{ $invNumber }} — {{ $custName }} (Sisa: Rp {{ number_format($invRemaining, 0, ',', '.') }})
+                                        </option>
+                                    @endforeach
+                                </select>
                             </div>
-                        </div>
+                        @elseif (isset($invoice))
+                            @php
+                                $invNumber = $invoice->invoice_number
+                                    ?? $invoice->number
+                                    ?? $invoice->code
+                                    ?? ('INV-' . str_pad($invoice->id, 4, '0', STR_PAD_LEFT));
+                                $invTotal = (float) ($invoice->total_amount ?? $invoice->total ?? $invoice->amount ?? 0);
+                                $invPaid = isset($invoice->paid_amount)
+                                    ? (float) $invoice->paid_amount
+                                    : (float) ($invoice->payments ?? collect())->sum(fn($p) => (float) ($p->amount ?? $p->paid_amount ?? 0));
+                                $invRemaining = isset($invoice->remaining_amount)
+                                    ? (float) $invoice->remaining_amount
+                                    : max($invTotal - $invPaid, 0);
+                            @endphp
+                            <input type="hidden" name="invoice_id" value="{{ $invoice->id }}">
+                            <div class="mb-3">
+                                <label class="form-label fw-semibold">Tagihan / Nota</label>
+                                <input type="text" class="form-control rounded-3 bg-light"
+                                    value="{{ $invNumber }} (Sisa: Rp {{ number_format($invRemaining, 0, ',', '.') }})" readonly>
+                            </div>
+                        @endif
 
                         <div class="row g-3 mb-3">
                             <div class="col-md-6">
-                                <label class="form-label fw-semibold">Tanggal Pembayaran <span
-                                        class="text-danger">*</span></label>
-                                <input type="date" name="payment_date" value="{{ old('payment_date', date('Y-m-d')) }}"
+                                <label class="form-label fw-semibold">Tanggal Pembayaran <span class="text-danger">*</span></label>
+                                <input type="date" name="payment_date"
+                                    value="{{ old('payment_date', now()->toDateString()) }}"
                                     class="form-control rounded-3" required>
                             </div>
                             <div class="col-md-6">
-                                <label class="form-label fw-semibold">Metode Pembayaran <span
-                                        class="text-danger">*</span></label>
+                                <label class="form-label fw-semibold">Metode Pembayaran <span class="text-danger">*</span></label>
                                 <select name="payment_method" class="form-select rounded-3" required>
                                     <option value="">-- Pilih Metode --</option>
-                                    <option value="Tunai / Cash"
-                                        {{ old('payment_method') === 'Tunai / Cash' ? 'selected' : '' }}>Tunai / Cash
-                                    </option>
-                                    <option value="Transfer Bank"
-                                        {{ old('payment_method') === 'Transfer Bank' ? 'selected' : '' }}>Transfer Bank
-                                    </option>
-                                    <option value="QRIS" {{ old('payment_method') === 'QRIS' ? 'selected' : '' }}>QRIS
-                                    </option>
-                                    <option value="E-Wallet"
-                                        {{ old('payment_method') === 'E-Wallet' ? 'selected' : '' }}>E-Wallet</option>
+                                    <option value="cash" @selected(old('payment_method') === 'cash')>Tunai / Cash</option>
+                                    <option value="transfer" @selected(old('payment_method') === 'transfer')>Transfer Bank</option>
+                                    <option value="qris" @selected(old('payment_method') === 'qris')>QRIS</option>
                                 </select>
                             </div>
                         </div>
 
                         <div class="mb-3">
-                            <div class="d-flex justify-content-between align-items-center mb-1">
-                                <label class="form-label fw-semibold mb-0">Nominal Pembayaran (Rp) <span
-                                        class="text-danger">*</span></label>
-                                <div class="d-flex gap-1" id="quickFillBtns">
-                                    <button type="button" class="btn btn-xs btn-outline-secondary rounded-3 py-0 px-2 small"
-                                        id="btnDp50">DP 50%</button>
-                                    <button type="button" class="btn btn-xs btn-outline-dark rounded-3 py-0 px-2 small"
-                                        id="btnFullPay">Bayar Lunas</button>
-                                </div>
-                            </div>
-                            <input type="number" step="1" min="1" name="amount" id="amountInput"
-                                value="{{ old('amount', $selectedInvoice ? (int) $selectedInvoice->remaining_amount : '') }}"
-                                class="form-control rounded-3" placeholder="Masukkan nominal pembayaran..." required>
+                            <label class="form-label fw-semibold">Nominal Bayar (Rp) <span class="text-danger">*</span></label>
+                            <input type="number" step="0.01" min="0.01" name="amount" id="paymentAmountInput"
+                                value="{{ old('amount', $invRemaining ?? 0) }}" class="form-control rounded-3" required>
                         </div>
 
                         <div class="mb-4">
-                            <label class="form-label fw-semibold">Catatan Pembayaran (Opsional)</label>
-                            <textarea name="notes" rows="2" class="form-control rounded-3"
-                                placeholder="Contoh: DP 50% via transfer BCA, pelunasan saat pengambilan, dll...">{{ old('notes') }}</textarea>
+                            <label class="form-label fw-semibold">Catatan Pembayaran</label>
+                            <textarea name="notes" rows="3" class="form-control rounded-3"
+                                placeholder="Contoh: DP 50%, transfer BCA, atau pelunasan (opsional)">{{ old('notes') }}</textarea>
                         </div>
 
                         <div class="d-flex justify-content-end gap-2">
-                            <a href="{{ route('payments.index') }}" class="btn btn-light border rounded-3">Batal</a>
+                            <a href="{{ \Illuminate\Support\Facades\Route::has('payments.index') ? route('payments.index') : route('invoices.index') }}"
+                                class="btn btn-light border rounded-3">Batal</a>
                             <button type="submit" class="btn btn-lime px-4">
                                 <i class="bi bi-check-lg me-1"></i> Simpan Pembayaran
                             </button>
@@ -120,56 +127,27 @@
 @endsection
 
 @push('scripts')
-    <script>
+<script>
+    document.addEventListener('DOMContentLoaded', function () {
         const invoiceSelect = document.getElementById('invoiceSelect');
-        const summaryBox = document.getElementById('invoiceSummaryBox');
-        const amountInput = document.getElementById('amountInput');
-        let currentRemaining = 0;
-
-        function formatRupiah(num) {
-            return 'Rp ' + Math.round(num).toLocaleString('id-ID');
+        const amountInput = document.getElementById('paymentAmountInput');
+        if (invoiceSelect && amountInput) {
+            const fillRemaining = function () {
+                const selected = invoiceSelect.options[invoiceSelect.selectedIndex];
+                const remaining = selected ? selected.getAttribute('data-remaining') : null;
+                if (remaining !== null && remaining !== '' && (!amountInput.value || Number(amountInput.value) === 0)) {
+                    amountInput.value = remaining;
+                }
+            };
+            invoiceSelect.addEventListener('change', function () {
+                const selected = this.options[this.selectedIndex];
+                const remaining = selected ? selected.getAttribute('data-remaining') : null;
+                if (remaining !== null && remaining !== '') {
+                    amountInput.value = remaining;
+                }
+            });
+            fillRemaining();
         }
-
-        function updateInvoiceSummary(autoFillAmount = false) {
-            const opt = invoiceSelect.selectedOptions[0];
-            if (!opt || !opt.value) {
-                summaryBox.classList.add('d-none');
-                currentRemaining = 0;
-                return;
-            }
-
-            const customer = opt.dataset.customer || '-';
-            const order = opt.dataset.order || '-';
-            const total = parseFloat(opt.dataset.total) || 0;
-            const paid = parseFloat(opt.dataset.paid) || 0;
-            currentRemaining = parseFloat(opt.dataset.remaining) || 0;
-
-            document.getElementById('sumCustomer').textContent = `${customer} (${order})`;
-            document.getElementById('sumTotal').textContent = formatRupiah(total);
-            document.getElementById('sumPaid').textContent = formatRupiah(paid);
-            document.getElementById('sumRemaining').textContent = formatRupiah(currentRemaining);
-            summaryBox.classList.remove('d-none');
-
-            if (autoFillAmount && currentRemaining > 0) {
-                amountInput.value = Math.round(currentRemaining);
-            }
-        }
-
-        invoiceSelect.addEventListener('change', () => updateInvoiceSummary(true));
-
-        document.getElementById('btnDp50').addEventListener('click', () => {
-            if (currentRemaining > 0) {
-                amountInput.value = Math.round(currentRemaining / 2);
-            }
-        });
-
-        document.getElementById('btnFullPay').addEventListener('click', () => {
-            if (currentRemaining > 0) {
-                amountInput.value = Math.round(currentRemaining);
-            }
-        });
-
-        // Inisialisasi jika invoice sudah terpilih dari query ?invoice_id=...
-        updateInvoiceSummary(false);
-    </script>
+    });
+</script>
 @endpush

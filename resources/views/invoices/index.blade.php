@@ -1,130 +1,127 @@
 @extends('layouts.app')
-@section('title', 'Manajemen Tagihan')
+@section('title', 'Daftar Tagihan')
 
 @section('content')
-    <div class="card">
-        <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
-            <div>
-                <h5 class="fw-bold mb-0">Daftar Tagihan (Invoice)</h5>
-                <small class="text-muted">Pantau seluruh tagihan pesanan, status DP, pelunasan, dan cetak nota</small>
-            </div>
-            <a href="{{ route('payments.create') }}" class="btn btn-lime">
-                <i class="bi bi-wallet2 me-1"></i> Input Pembayaran
-            </a>
+    @if (session('success'))
+        <div class="alert alert-success rounded-3 mb-3">
+            {{ session('success') }}
         </div>
+    @endif
 
+    <div class="card border-0 shadow-sm rounded-4">
         <div class="card-body p-4">
-            <form method="GET" action="{{ route('invoices.index') }}" class="row g-2 mb-4">
-                <div class="col-md-4">
-                    <input type="text" name="search" value="{{ $search }}" class="form-control rounded-3"
-                        placeholder="Cari no. invoice, no. pesanan, atau customer...">
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+                <div>
+                    <h4 class="fw-bold mb-1">Daftar Tagihan</h4>
+                    <p class="text-muted small mb-0">Kelola nota tagihan dan status pembayaran pelanggan</p>
+                </div>
+                @if (\Illuminate\Support\Facades\Route::has('invoices.create'))
+                    <a href="{{ route('invoices.create') }}" class="btn btn-lime px-3 py-2 fw-semibold rounded-3">
+                        <i class="bi bi-plus-lg me-1"></i> Buat Nota
+                    </a>
+                @endif
+            </div>
+
+            <form method="GET" action="{{ route('invoices.index') }}" class="row g-2 align-items-center mb-4">
+                <div class="col-md-5">
+                    <input type="text" name="search" value="{{ request('search') }}"
+                        class="form-control rounded-3" placeholder="Cari no. invoice, no. pesanan, atau pelanggan...">
                 </div>
                 <div class="col-md-3">
                     <select name="status" class="form-select rounded-3">
-                        <option value="">-- Semua Status Tagihan --</option>
-                        <option value="unpaid" {{ $status === 'unpaid' ? 'selected' : '' }}>Belum Dibayar</option>
-                        <option value="dp" {{ $status === 'dp' ? 'selected' : '' }}>DP / Uang Muka</option>
-                        <option value="partial" {{ $status === 'partial' ? 'selected' : '' }}>Cicilan / Sebagian</option>
-                        <option value="paid" {{ $status === 'paid' ? 'selected' : '' }}>Lunas</option>
-                        <option value="cancelled" {{ $status === 'cancelled' ? 'selected' : '' }}>Dibatalkan</option>
+                        <option value="">Semua Status</option>
+                        @if (isset($statuses) && is_iterable($statuses))
+                            @foreach ($statuses as $key => $label)
+                                <option value="{{ $key }}" @selected(request('status') === (string) $key)>
+                                    {{ $label }}
+                                </option>
+                            @endforeach
+                        @else
+                            <option value="unpaid" @selected(request('status') === 'unpaid')>Belum Dibayar</option>
+                            <option value="partial" @selected(request('status') === 'partial')>Dibayar Sebagian</option>
+                            <option value="paid" @selected(request('status') === 'paid')>Lunas</option>
+                        @endif
                     </select>
                 </div>
                 <div class="col-auto">
-                    <button type="submit" class="btn btn-dark rounded-3 px-3">
-                        <i class="bi bi-search me-1"></i> Cari
+                    <button type="submit" class="btn btn-dark px-4 rounded-3">
+                        <i class="bi bi-search me-1"></i> Filter
                     </button>
-                    @if ($search || $status)
-                        <a href="{{ route('invoices.index') }}" class="btn btn-light border rounded-3">Reset</a>
-                    @endif
                 </div>
+                @if (request()->filled('search') || request()->filled('status'))
+                    <div class="col-auto">
+                        <a href="{{ route('invoices.index') }}" class="btn btn-light border rounded-3">Reset</a>
+                    </div>
+                @endif
             </form>
 
             <div class="table-responsive">
-                <table class="table table-hover align-middle mb-0">
-                    <thead>
-                        <tr class="text-muted small">
-                            <th>No. Invoice</th>
-                            <th>Customer & Pesanan</th>
-                            <th>Tgl Invoice / Jatuh Tempo</th>
+                <table class="table align-middle table-hover mb-0">
+                    <thead class="table-light text-secondary small text-uppercase">
+                        <tr>
+                            <th>No. Tagihan</th>
+                            <th>Pelanggan / Pesanan</th>
+                            <th>Tanggal</th>
+                            <th>Status</th>
                             <th class="text-end">Total Tagihan</th>
-                            <th class="text-end">Sisa Tagihan</th>
-                            <th class="text-center">Status</th>
                             <th class="text-end">Aksi</th>
                         </tr>
                     </thead>
                     <tbody>
-                        @forelse($invoices as $invoice)
+                        @forelse ($invoices ?? [] as $invoice)
                             @php
-                                $statusBadge = match ($invoice->payment_status) {
-                                    'paid' => 'bg-success-subtle text-success border border-success-subtle',
-                                    'dp', 'partial' => 'bg-warning-subtle text-warning-emphasis border border-warning-subtle',
-                                    'unpaid' => 'bg-danger-subtle text-danger border border-danger-subtle',
-                                    'cancelled' => 'bg-secondary-subtle text-secondary border border-secondary-subtle',
-                                    default => 'bg-light text-dark border',
-                                };
+                                $invoiceNumber = $invoice->invoice_number
+                                    ?? $invoice->number
+                                    ?? $invoice->code
+                                    ?? ('INV-' . str_pad($invoice->id, 4, '0', STR_PAD_LEFT));
+
+                                $customerName = $invoice->customer?->name
+                                    ?? $invoice->customer?->customer_name
+                                    ?? $invoice->order?->customer?->name
+                                    ?? $invoice->order?->customer?->customer_name
+                                    ?? '-';
+
+                                $orderNumber = $invoice->order?->order_number;
+                                $invoiceDate = $invoice->invoice_date ?? $invoice->issued_at ?? $invoice->created_at;
+                                $statusVal = $invoice->status_label ?? $invoice->status ?? 'Belum Dibayar';
+                                $totalAmount = (float) ($invoice->total_amount ?? $invoice->total ?? $invoice->amount ?? 0);
                             @endphp
                             <tr>
-                                <td class="fw-semibold">
-                                    <a href="{{ route('invoices.show', $invoice) }}"
-                                        class="text-decoration-none text-dark">
-                                        {{ $invoice->invoice_number }}
-                                    </a>
+                                <td class="fw-semibold">{{ $invoiceNumber }}</td>
+                                <td>
+                                    <div>{{ $customerName }}</div>
+                                    @if ($orderNumber)
+                                        <div class="text-muted small">Pesanan: {{ $orderNumber }}</div>
+                                    @endif
                                 </td>
                                 <td>
-                                    <div class="fw-semibold">{{ $invoice->order->customer->customer_name ?? '-' }}</div>
-                                    <div class="small text-muted">
-                                        Pesanan:
-                                        @if ($invoice->order)
-                                            <a href="{{ route('orders.show', $invoice->order) }}"
-                                                class="text-decoration-none">
-                                                {{ $invoice->order->order_number }}
-                                            </a>
-                                        @else
-                                            -
-                                        @endif
-                                    </div>
+                                    @if ($invoiceDate)
+                                        {{ \Illuminate\Support\Carbon::parse($invoiceDate)->format('d/m/Y') }}
+                                    @else
+                                        -
+                                    @endif
                                 </td>
-                                <td class="small">
-                                    <div>{{ $invoice->invoice_date?->translatedFormat('d M Y') }}</div>
-                                    <div class="text-muted">
-                                        Tempo: {{ $invoice->due_date?->translatedFormat('d M Y') ?? '-' }}
-                                    </div>
-                                </td>
-                                <td class="text-end fw-semibold">
-                                    Rp {{ number_format($invoice->total_amount, 0, ',', '.') }}
-                                </td>
-                                <td class="text-end fw-bold {{ $invoice->remaining_amount > 0 ? 'text-danger' : 'text-success' }}">
-                                    Rp {{ number_format($invoice->remaining_amount, 0, ',', '.') }}
-                                </td>
-                                <td class="text-center">
-                                    <span class="badge rounded-pill px-3 {{ $statusBadge }}">
-                                        {{ $invoice->status_label }}
+                                <td>
+                                    <span class="badge rounded-pill text-bg-light border text-dark px-3 py-2">
+                                        {{ str_replace('_', ' ', ucfirst((string) $statusVal)) }}
                                     </span>
                                 </td>
-                                <td class="text-end text-nowrap">
-                                    <a href="{{ route('invoices.show', $invoice) }}"
-                                        class="btn btn-sm btn-light border rounded-3" title="Detail Tagihan">
-                                        <i class="bi bi-eye"></i>
-                                    </a>
-                                    <a href="{{ route('invoices.print', $invoice) }}" target="_blank"
-                                        class="btn btn-sm btn-light border rounded-3" title="Cetak Nota">
-                                        <i class="bi bi-printer"></i>
-                                    </a>
-                                    <a href="{{ route('invoices.pdf', $invoice) }}"
-                                        class="btn btn-sm btn-light border rounded-3" title="Download PDF">
-                                        <i class="bi bi-file-earmark-pdf"></i>
-                                    </a>
-                                    @if ($invoice->remaining_amount > 0 && $invoice->payment_status !== 'cancelled')
-                                        <a href="{{ route('payments.create', ['invoice_id' => $invoice->id]) }}"
-                                            class="btn btn-sm btn-lime" title="Input Pembayaran">
-                                            <i class="bi bi-cash-coin"></i>
-                                        </a>
-                                    @endif
+                                <td class="text-end fw-semibold">Rp {{ number_format($totalAmount, 0, ',', '.') }}</td>
+                                <td class="text-end">
+                                    <div class="d-inline-flex gap-1">
+                                        @if (\Illuminate\Support\Facades\Route::has('invoices.show'))
+                                            <a href="{{ route('invoices.show', $invoice) }}" class="btn btn-sm btn-light border rounded-3">
+                                                Detail
+                                            </a>
+                                        @endif
+                                    </div>
                                 </td>
                             </tr>
                         @empty
                             <tr>
-                                <td colspan="7" class="text-center text-muted py-4">Belum ada data tagihan.</td>
+                                <td colspan="6" class="text-center text-muted py-5">
+                                    Belum ada data tagihan.
+                                </td>
                             </tr>
                         @endforelse
                     </tbody>
@@ -134,6 +131,7 @@
             <div class="mt-3">
                 {{ $invoices->links() }}
             </div>
+            @endif
         </div>
     </div>
 @endsection

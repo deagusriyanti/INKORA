@@ -4,135 +4,151 @@ namespace App\Http\Controllers;
 
 use App\Models\Customer;
 use App\Models\Order;
-use App\Models\Product;
-use App\Services\OrderService;
-use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\View\View;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 
 class OrderController extends Controller
 {
-    public function __construct(private readonly OrderService $orderService) {}
+    public const ORDER_STATUSES = [
+        'received'      => 'Pesanan Diterima',
+        'queued'        => 'Menunggu Produksi',
+        'in_production' => 'Sedang Diproduksi',
+        'completed'     => 'Produksi Selesai',
+        'ready'         => 'Siap Dikirim/Diambil',
+        'handed_over'   => 'Sudah Diserahkan ke Pelanggan',
+        'cancelled'     => 'Dibatalkan',
+    ];
 
-    public function index(Request $request): View|RedirectResponse
+    public function index(Request $request)
     {
-        if ($redirect = $this->requireAuth()) return $redirect;
+        $query = Order::with(['customer', 'items', 'latestInvoice'])->latest();
 
-        $search = $request->query('search');
-        $status = $request->query('status');
+        if ($request->filled('order_status')) {
+            $query->where('order_status', $request->string('order_status'));
+        }
 
-        $orders = Order::with(['customer', 'latestInvoice'])
-            ->when($search, function ($q) use ($search) {
+        if ($request->filled('search')) {
+            $search = $request->string('search');
+            $query->where(function ($q) use ($search) {
                 $q->where('order_number', 'like', "%{$search}%")
-                  ->orWhereHas('customer', fn($c) => $c->where('customer_name', 'like', "%{$search}%"));
-            })
-            ->when($status, fn($q) => $q->where('order_status', $status))
-            ->latest('order_date')
-            ->latest('id')
-            ->paginate(10)
-            ->withQueryString();
+                    ->orWhereHas('customer', function ($cq) use ($search) {
+                        $cq->where('name', 'like', "%{$search}%");
+                    });
+            });
+        }
 
-        return view('orders.index', compact('orders', 'search', 'status'));
+        $orders = $query->paginate(15)->withQueryString();
+        $statuses = self::ORDER_STATUSES;
+
+        return view('orders.index', compact('orders', 'statuses'));
     }
 
-    public function create(): View|RedirectResponse
+    public function create()
     {
-        if ($redirect = $this->requireAuth()) return $redirect;
+        $customers = Customer::orderBy('name')->get();
+        $statuses = self::ORDER_STATUSES;
 
-        $customers = Customer::orderBy('customer_name')->get();
-        $products = Product::where('is_active', true)->orderBy('product_name')->get();
-
-        return view('orders.create', compact('customers', 'products'));
+        return view('orders.create', compact('customers', 'statuses'));
     }
 
-    public function store(Request $request): RedirectResponse
+    public function store(Request $request)
     {
-        if ($redirect = $this->requireAuth()) return $redirect;
-
         $validated = $request->validate([
-            'customer_id'         => ['required', 'exists:customers,id'],
-            'order_date'          => ['required', 'date'],
-            'due_date'            => ['nullable', 'date', 'after_or_equal:order_date'],
-            'notes'               => ['nullable', 'string'],
-            'items'               => ['required', 'array', 'min:1'],
-            'items.*.product_id'  => ['nullable', 'exists:products,id'],
-            'items.*.product_name'=> ['required_without:items.*.product_id', 'nullable', 'string', 'max:255'],
-            'items.*.unit'        => ['nullable', 'string', 'max:50'],
-            'items.*.quantity'    => ['required', 'numeric', 'min:0.01'],
-            'items.*.unit_price'  => ['required', 'numeric', 'min:0'],
-            'items.*.item_notes'  => ['nullable', 'string'],
-        ], [
-            'customer_id.required'       => 'Pelanggan wajib dipilih.',
-            'items.required'             => 'Minimal harus ada 1 item pesanan.',
-            'items.*.quantity.required'  => 'Kuantitas item wajib diisi.',
-            'items.*.quantity.min'       => 'Kuantitas minimal lebih dari 0.',
-            'items.*.unit_price.required'=> 'Harga satuan item wajib diisi.',
+            'customer_id'        => ['required', 'integer', 'exists:customers,id'],
+            'order_date'         => ['required', 'date'],
+            'notes'              => ['nullable', 'string'],
+            'items'              => ['required', 'array', 'min:1'],
+            'items.*.item_name'  => ['required', 'string', 'max:255'],
+            'items.*.quantity'   => ['required', 'integer', 'min:1'],
+            'items.*.unit_price' => ['required', 'numeric', 'min:0'],
         ]);
 
-        $order = $this->orderService->createOrderWithInvoice($validated);
-        $this->logActivity('orders', "Membuat pesanan {$order->order_number} beserta invoice {$order->latestInvoice?->invoice_number}.");
+        $order = DB::transaction(function () use ($validated) {
+            $totalAmount = 0;
+            foreach ($validated['items'] as $item) {
+                $totalAmount += (int) $item['quantity'] * (float) $item['unit_price'];
+            }
 
-        return redirect()->route('orders.show', $order)->with('success', 'Pesanan dan Invoice otomatis berhasil dibuat.');
+            $order = Order::create([
+                'customer_id'  => $validated['customer_id'],
+                'order_number' => 'ORD-' . now()->format('Ymd') . '-' . random_int(1000, 9999),
+                'order_date'   => $validated['order_date'],
+                'total_amount' => $totalAmount,
+                'notes'        => $validated['notes'] ?? null,
+                'order_status' => 'received',
+                'created_by'   => auth()->id(),
+            ]);
+
+            foreach ($validated['items'] as $item) {
+                $order->items()->create([
+                    'item_name'  => $item['item_name'],
+                    'quantity'   => (int) $item['quantity'],
+                    'unit_price' => (float) $item['unit_price'],
+                    'line_total' => (int) $item['quantity'] * (float) $item['unit_price'],
+                ]);
+            }
+
+            return $order;
+        });
+
+        return redirect()->route('orders.show', $order)->with('success', 'Pesanan berhasil ditambahkan.');
     }
 
-    public function show(Order $order): View|RedirectResponse
+    public function show(Order $order)
     {
-        if ($redirect = $this->requireAuth()) return $redirect;
+        $order->load(['customer', 'creator', 'items', 'invoices', 'latestInvoice', 'productionLogs', 'delivery']);
 
-        $order->load(['customer', 'creator', 'items', 'latestInvoice.payments', 'productionLogs.updater', 'delivery.logs']);
         return view('orders.show', compact('order'));
     }
 
-    public function edit(Order $order): View|RedirectResponse
+    public function edit(Order $order)
     {
-        if ($redirect = $this->requireAuth()) return $redirect;
+        $order->load('items');
+        $customers = Customer::orderBy('name')->get();
+        $statuses = self::ORDER_STATUSES;
 
-        if ($order->order_status === 'cancelled') {
-            return redirect()->route('orders.show', $order)->with('error', 'Pesanan yang dibatalkan tidak dapat diubah.');
-        }
-
-        $order->load(['items', 'latestInvoice']);
-        $customers = Customer::orderBy('customer_name')->get();
-        $products = Product::where('is_active', true)->orderBy('product_name')->get();
-
-        return view('orders.edit', compact('order', 'customers', 'products'));
+        return view('orders.edit', compact('order', 'customers', 'statuses'));
     }
 
-    public function update(Request $request, Order $order): RedirectResponse
+    public function update(Request $request, Order $order)
     {
-        if ($redirect = $this->requireAuth()) return $redirect;
-
         $validated = $request->validate([
-            'customer_id'         => ['required', 'exists:customers,id'],
-            'order_date'          => ['required', 'date'],
-            'due_date'            => ['nullable', 'date', 'after_or_equal:order_date'],
-            'notes'               => ['nullable', 'string'],
-            'items'               => ['required', 'array', 'min:1'],
-            'items.*.product_id'  => ['nullable', 'exists:products,id'],
-            'items.*.product_name'=> ['required_without:items.*.product_id', 'nullable', 'string', 'max:255'],
-            'items.*.unit'        => ['nullable', 'string', 'max:50'],
-            'items.*.quantity'    => ['required', 'numeric', 'min:0.01'],
-            'items.*.unit_price'  => ['required', 'numeric', 'min:0'],
-            'items.*.item_notes'  => ['nullable', 'string'],
+            'customer_id'        => ['required', 'integer', 'exists:customers,id'],
+            'order_date'         => ['required', 'date'],
+            'order_status'       => ['required', Rule::in(array_keys(self::ORDER_STATUSES))],
+            'notes'              => ['nullable', 'string'],
+            'items'              => ['required', 'array', 'min:1'],
+            'items.*.item_name'  => ['required', 'string', 'max:255'],
+            'items.*.quantity'   => ['required', 'integer', 'min:1'],
+            'items.*.unit_price' => ['required', 'numeric', 'min:0'],
         ]);
 
-        $this->orderService->updateOrder($order, $validated);
-        $this->logActivity('orders', "Memperbarui pesanan {$order->order_number}.");
+        DB::transaction(function () use ($validated, $order) {
+            $totalAmount = 0;
+            foreach ($validated['items'] as $item) {
+                $totalAmount += (int) $item['quantity'] * (float) $item['unit_price'];
+            }
 
-        return redirect()->route('orders.show', $order)->with('success', 'Data pesanan dan tagihan berhasil diperbarui.');
-    }
+            $order->update([
+                'customer_id'  => $validated['customer_id'],
+                'order_date'   => $validated['order_date'],
+                'total_amount' => $totalAmount,
+                'notes'        => $validated['notes'] ?? null,
+                'order_status' => $validated['order_status'],
+            ]);
 
-    public function destroy(Order $order): RedirectResponse
-    {
-        if ($redirect = $this->requireAuth()) return $redirect;
+            $order->items()->delete();
+            foreach ($validated['items'] as $item) {
+                $order->items()->create([
+                    'item_name'  => $item['item_name'],
+                    'quantity'   => (int) $item['quantity'],
+                    'unit_price' => (float) $item['unit_price'],
+                    'line_total' => (int) $item['quantity'] * (float) $item['unit_price'],
+                ]);
+            }
+        });
 
-        if ($order->latestInvoice && $order->latestInvoice->paid_amount > 0) {
-            return back()->with('error', 'Pesanan tidak dapat dibatalkan karena sudah memiliki pembayaran masuk. Batalkan pembayaran terlebih dahulu.');
-        }
-
-        $this->orderService->cancelOrder($order);
-        $this->logActivity('orders', "Membatalkan pesanan {$order->order_number}.");
-
-        return redirect()->route('orders.index')->with('success', 'Pesanan berhasil dibatalkan.');
+        return redirect()->route('orders.show', $order)->with('success', 'Pesanan berhasil diperbarui.');
     }
 }
