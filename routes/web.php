@@ -7,10 +7,11 @@ use App\Http\Controllers\InvoiceController;
 use App\Http\Controllers\OrderController;
 use App\Http\Controllers\PaymentController;
 use App\Http\Controllers\ProductController;
+use App\Http\Controllers\ReportController;
 use App\Http\Controllers\SettingController;
 use Illuminate\Support\Facades\Route;
 
-Route::get('/', fn() => redirect()->route('login'));
+Route::get('/', fn () => redirect()->route('login'));
 
 // Autentikasi
 Route::get('/login', [AuthController::class, 'showLogin'])->name('login');
@@ -43,3 +44,9 @@ Route::get('/settings', [SettingController::class, 'index'])->name('settings.ind
 Route::post('/settings/company', [SettingController::class, 'updateCompany'])->name('settings.company.update');
 Route::post('/settings/users', [SettingController::class, 'storeUser'])->name('settings.users.store');
 Route::post('/settings/users/{user}/toggle', [SettingController::class, 'toggleUser'])->name('settings.users.toggle');
+Route::post('/settings/notifications', [SettingController::class, 'storeReminderSetting'])->name('settings.notifications.store');
+Route::put('/settings/notifications/{reminderSetting}', [SettingController::class, 'updateReminderSetting'])->name('settings.notifications.update');
+Route::delete('/settings/notifications/{reminderSetting}', [SettingController::class, 'destroyReminderSetting'])->name('settings.notifications.destroy');
+
+Route::get('/reports', [ReportController::class, 'index'])->name('reports.index');
+Route::get('/reports/export', [ReportController::class, 'export'])->name('reports.export');

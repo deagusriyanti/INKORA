@@ -75,7 +75,10 @@
                     @endfeature
 
                     <div class="inkora-nav-label">Sistem</div>
-                    <a class="nav-link" href="#"><i class="bi bi-bar-chart-line"></i> Laporan</a>
+                    <a class="nav-link {{ request()->routeIs('reports.*') ? 'active' : '' }}"
+                        href="{{ route('reports.index') }}">
+                        <i class="bi bi-bar-chart-line"></i> Laporan
+                    </a>
                     <a class="nav-link {{ request()->routeIs('settings.*') ? 'active' : '' }}"
                         href="{{ \Illuminate\Support\Facades\Route::has('settings.index') ? route('settings.index') : '#' }}">
                         <i class="bi bi-gear"></i> Pengaturan
