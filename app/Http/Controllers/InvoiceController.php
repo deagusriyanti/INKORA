@@ -2,75 +2,122 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\CompanySetting;
 use App\Models\Invoice;
-use Barryvdh\DomPDF\Facade\Pdf;
-use Illuminate\Http\RedirectResponse;
+use App\Models\Order;
 use Illuminate\Http\Request;
-use Illuminate\Http\Response;
-use Illuminate\View\View;
+use Illuminate\Support\Facades\DB;
 
 class InvoiceController extends Controller
 {
-    public function index(Request $request): View|RedirectResponse
+    public const PAYMENT_STATUSES = [
+        'unpaid'  => 'Belum Dibayar',
+        'partial' => 'Sebagian / DP',
+        'paid'    => 'Lunas',
+    ];
+
+    public function index(Request $request)
     {
-        if ($redirect = $this->requireAuth()) return $redirect;
-
-        $search = $request->query('search');
-        $status = $request->query('status');
-
-        $invoices = Invoice::with(['order.customer'])
-            ->when($search, function ($q) use ($search) {
-                $q->where('invoice_number', 'like', "%{$search}%")
-                  ->orWhereHas('order', fn($o) => $o->where('order_number', 'like', "%{$search}%"))
-                  ->orWhereHas('order.customer', fn($c) => $c->where('customer_name', 'like', "%{$search}%"));
-            })
-            ->when($status, fn($q) => $q->where('payment_status', $status))
+        $query = Invoice::with(['order.customer'])
             ->latest('invoice_date')
-            ->latest('id')
-            ->paginate(10)
-            ->withQueryString();
+            ->latest('id');
 
-        return view('invoices.index', compact('invoices', 'search', 'status'));
+        if ($request->filled('search')) {
+            $search = trim((string) $request->string('search'));
+            $query->where(function ($q) use ($search) {
+                $q->where('invoice_number', 'like', "%{$search}%")
+                    ->orWhereHas('order', function ($oq) use ($search) {
+                        $oq->where('order_number', 'like', "%{$search}%")
+                            ->orWhereHas('customer', function ($cq) use ($search) {
+                                $cq->where('customer_name', 'like', "%{$search}%");
+                            });
+                    });
+            });
+        }
+
+        if ($request->filled('payment_status')) {
+            $status = trim((string) $request->string('payment_status'));
+            $query->where('payment_status', $status);
+        }
+
+        $invoices = $query->paginate(15)->withQueryString();
+        $statuses = self::PAYMENT_STATUSES;
+
+        return view('invoices.index', compact('invoices', 'statuses'));
     }
 
-    public function show(Invoice $invoice): View|RedirectResponse
+    public function create(Request $request)
     {
-        if ($redirect = $this->requireAuth()) return $redirect;
+        $orders = Order::with(['customer', 'items'])
+            ->whereDoesntHave('invoices')
+            ->latest()
+            ->get();
 
-        $invoice->load(['order.customer', 'order.items', 'payments.creator']);
-        $company = CompanySetting::first();
+        $selectedOrderId = $request->query('order_id');
 
-        return view('invoices.show', compact('invoice', 'company'));
+        return view('invoices.create', compact('orders', 'selectedOrderId'));
     }
 
-    public function print(Invoice $invoice): View|RedirectResponse
+    public function store(Request $request)
     {
-        if ($redirect = $this->requireAuth()) return $redirect;
-
-        $invoice->load(['order.customer', 'order.items', 'payments']);
-        $company = CompanySetting::first();
-
-        return view('invoices.pdf', [
-            'invoice' => $invoice,
-            'company' => $company,
-            'isPrint' => true,
+        $validated = $request->validate([
+            'order_id'     => ['required', 'integer', 'exists:orders,id'],
+            'invoice_date' => ['required', 'date'],
+            'due_date'     => ['nullable', 'date', 'after_or_equal:invoice_date'],
+            'notes'        => ['nullable', 'string'],
         ]);
+
+        $order = Order::with('customer')->findOrFail($validated['order_id']);
+
+        $invoice = DB::transaction(function () use ($validated, $order) {
+            return Invoice::create([
+                'order_id'       => $order->id,
+                'invoice_number' => 'INV-' . now()->format('Ymd') . '-' . random_int(1000, 9999),
+                'invoice_date'   => $validated['invoice_date'],
+                'due_date'       => $validated['due_date'] ?? null,
+                'total_amount'   => (float) $order->total_amount,
+                'paid_amount'    => 0,
+                'payment_status' => 'unpaid',
+                'notes'          => $validated['notes'] ?? null,
+            ]);
+        });
+
+        return redirect()->route('invoices.show', $invoice)->with('success', 'Invoice berhasil dibuat.');
     }
 
-    public function downloadPdf(Invoice $invoice): Response|RedirectResponse
+    public function show(Invoice $invoice)
     {
-        if ($redirect = $this->requireAuth()) return $redirect;
+        $invoice->load(['order.customer', 'order.items']);
 
-        $invoice->load(['order.customer', 'order.items', 'payments']);
-        $company = CompanySetting::first();
+        return view('invoices.show', compact('invoice'));
+    }
 
-        $pdf = Pdf::loadView('invoices.pdf', [
-            'invoice' => $invoice,
-            'company' => $company,
-            'isPrint' => false,
-        ])->setPaper('a4', 'portrait');
+    public function destroy(Invoice $invoice)
+    {
+        if ((float) ($invoice->paid_amount ?? 0) > 0) {
+            return back()->with('error', 'Invoice tidak dapat dihapus karena sudah ada pembayaran masuk.');
+        }
 
-        return $pdf->download($invoice->invoice_number . '.pdf');
+        $invoice->delete();
+
+        return redirect()->route('invoices.index')->with('success', 'Invoice berhasil dihapus.');
+    }
+
+    public function print(Invoice $invoice)
+    {
+        $invoice->load(['order.customer', 'order.items']);
+
+        return view('invoices.print', compact('invoice'));
+    }
+
+    public function downloadPdf(Invoice $invoice)
+    {
+        $invoice->load(['order.customer', 'order.items']);
+
+        if (class_exists(\Barryvdh\DomPDF\Facade\Pdf::class)) {
+            $pdf = \Barryvdh\DomPDF\Facade\Pdf::loadView('invoices.pdf', compact('invoice'));
+            return $pdf->download($invoice->invoice_number . '.pdf');
+        }
+
+        return view('invoices.print', compact('invoice'));
     }
 }

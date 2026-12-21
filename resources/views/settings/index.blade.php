@@ -2,16 +2,6 @@
 @section('title', 'Pengaturan')
 
 @section('content')
-    <div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-4">
-        <div>
-            <h4 class="fw-bold mb-1">Pengaturan Sistem</h4>
-            <p class="text-muted mb-0">Kelola profil perusahaan dan konfigurasi sistem Inkora.</p>
-        </div>
-        <span class="badge rounded-pill bg-light text-dark border px-3 py-2">
-            {{ \App\Services\FeatureGateService::gradeLabel() }}
-        </span>
-    </div>
-
     <section class="card border-0 shadow-sm rounded-4 mb-4" id="profil-perusahaan">
         <div class="card-body p-4">
             <div class="mb-4">

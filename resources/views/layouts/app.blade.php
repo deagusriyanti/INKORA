@@ -62,16 +62,30 @@
 
                     @feature('billing_reminders')
                         <div class="inkora-nav-label">Penagihan</div>
-                        <a class="nav-link" href="#"><i class="bi bi-bell"></i> Pengingat Tagihan</a>
+                        <a class="nav-link {{ request()->routeIs('reminders.*') ? 'active' : '' }}"
+                            href="{{ \Illuminate\Support\Facades\Route::has('reminders.index') ? route('reminders.index') : '#' }}">
+                            <i class="bi bi-bell"></i> Pengingat Tagihan
+                            @if (($reminderAlertCount ?? 0) > 0)
+                                <span class="badge rounded-pill bg-danger ms-auto notif-badge">
+                                    {{ $reminderAlertCount > 99 ? '99+' : $reminderAlertCount }}
+                                </span>
+                            @endif
+                        </a>
                     @endfeature
 
                     @feature('production_tracking')
                         <div class="inkora-nav-label">Operasional</div>
-                        <a class="nav-link" href="#"><i class="bi bi-cpu"></i> Produksi</a>
+                        <a class="nav-link {{ request()->routeIs('production.*') ? 'active' : '' }}"
+                            href="{{ \Illuminate\Support\Facades\Route::has('production.index') ? route('production.index') : '#' }}">
+                            <i class="bi bi-cpu"></i> Produksi
+                        </a>
                     @endfeature
 
                     @feature('delivery_tracking')
-                        <a class="nav-link" href="#"><i class="bi bi-truck"></i> Pengiriman</a>
+                        <a class="nav-link {{ request()->routeIs('deliveries.*') ? 'active' : '' }}"
+                            href="{{ \Illuminate\Support\Facades\Route::has('deliveries.index') ? route('deliveries.index') : '#' }}">
+                            <i class="bi bi-truck"></i> Pengiriman
+                        </a>
                     @endfeature
 
                     <div class="inkora-nav-label">Sistem</div>
@@ -116,10 +130,6 @@
                     <a href="{{ \Illuminate\Support\Facades\Route::has('orders.create') ? route('orders.create') : '#' }}"
                         class="icon-circle-btn" title="Buat Pesanan Baru">
                         <i class="bi bi-plus-lg"></i>
-                    </a>
-                    <a href="{{ \Illuminate\Support\Facades\Route::has('invoices.index') ? route('invoices.index') : '#' }}"
-                        class="icon-circle-btn" title="Cek Invoice">
-                        <i class="bi bi-bell"></i>
                     </a>
                     <div class="topbar-user-pill ms-1">
                         @php

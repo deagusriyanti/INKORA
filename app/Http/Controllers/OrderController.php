@@ -4,7 +4,9 @@ namespace App\Http\Controllers;
 
 use App\Models\Customer;
 use App\Models\Order;
+use App\Models\Product;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 
@@ -22,18 +24,21 @@ class OrderController extends Controller
 
     public function index(Request $request)
     {
-        $query = Order::with(['customer', 'items', 'latestInvoice'])->latest();
+        $query = Order::with(['customer', 'items', 'latestInvoice'])
+            ->latest('order_date')
+            ->latest('id');
 
         if ($request->filled('order_status')) {
-            $query->where('order_status', $request->string('order_status'));
+            $status = trim((string) $request->string('order_status'));
+            $query->where('order_status', $status);
         }
 
         if ($request->filled('search')) {
-            $search = $request->string('search');
+            $search = trim((string) $request->string('search'));
             $query->where(function ($q) use ($search) {
                 $q->where('order_number', 'like', "%{$search}%")
                     ->orWhereHas('customer', function ($cq) use ($search) {
-                        $cq->where('name', 'like', "%{$search}%");
+                        $cq->where('customer_name', 'like', "%{$search}%");
                     });
             });
         }
@@ -46,10 +51,11 @@ class OrderController extends Controller
 
     public function create()
     {
-        $customers = Customer::orderBy('name')->get();
+        $customers = Customer::orderBy('customer_name')->get();
+        $products = Product::all();
         $statuses = self::ORDER_STATUSES;
 
-        return view('orders.create', compact('customers', 'statuses'));
+        return view('orders.create', compact('customers', 'products', 'statuses'));
     }
 
     public function store(Request $request)
@@ -77,15 +83,18 @@ class OrderController extends Controller
                 'total_amount' => $totalAmount,
                 'notes'        => $validated['notes'] ?? null,
                 'order_status' => 'received',
-                'created_by'   => auth()->id(),
+                'created_by'   => Auth::id(),
             ]);
 
             foreach ($validated['items'] as $item) {
+                $qty = (int) $item['quantity'];
+                $price = (float) $item['unit_price'];
+
                 $order->items()->create([
-                    'item_name'  => $item['item_name'],
-                    'quantity'   => (int) $item['quantity'],
-                    'unit_price' => (float) $item['unit_price'],
-                    'line_total' => (int) $item['quantity'] * (float) $item['unit_price'],
+                    'product_name' => $item['item_name'],
+                    'quantity'     => $qty,
+                    'unit_price'   => $price,
+                    'subtotal'     => $qty * $price,
                 ]);
             }
 
@@ -97,7 +106,13 @@ class OrderController extends Controller
 
     public function show(Order $order)
     {
-        $order->load(['customer', 'creator', 'items', 'invoices', 'latestInvoice', 'productionLogs', 'delivery']);
+        $order->load([
+            'customer',
+            'items',
+            'latestInvoice',
+            'productionLogs.updater',
+            'delivery.logs.updater',
+        ]);
 
         return view('orders.show', compact('order'));
     }
@@ -105,10 +120,11 @@ class OrderController extends Controller
     public function edit(Order $order)
     {
         $order->load('items');
-        $customers = Customer::orderBy('name')->get();
+        $customers = Customer::orderBy('customer_name')->get();
+        $products = Product::all();
         $statuses = self::ORDER_STATUSES;
 
-        return view('orders.edit', compact('order', 'customers', 'statuses'));
+        return view('orders.edit', compact('order', 'customers', 'products', 'statuses'));
     }
 
     public function update(Request $request, Order $order)
@@ -140,15 +156,33 @@ class OrderController extends Controller
 
             $order->items()->delete();
             foreach ($validated['items'] as $item) {
+                $qty = (int) $item['quantity'];
+                $price = (float) $item['unit_price'];
+
                 $order->items()->create([
-                    'item_name'  => $item['item_name'],
-                    'quantity'   => (int) $item['quantity'],
-                    'unit_price' => (float) $item['unit_price'],
-                    'line_total' => (int) $item['quantity'] * (float) $item['unit_price'],
+                    'product_name' => $item['item_name'],
+                    'quantity'     => $qty,
+                    'unit_price'   => $price,
+                    'subtotal'     => $qty * $price,
                 ]);
             }
         });
 
+
         return redirect()->route('orders.show', $order)->with('success', 'Pesanan berhasil diperbarui.');
+    }
+
+    public function destroy(Order $order)
+    {
+        if ($order->invoices()->exists()) {
+            return back()->with('error', 'Pesanan tidak dapat dihapus karena sudah memiliki invoice.');
+        }
+
+        DB::transaction(function () use ($order) {
+            $order->items()->delete();
+            $order->delete();
+        });
+
+        return redirect()->route('orders.index')->with('success', 'Pesanan berhasil dihapus.');
     }
 }

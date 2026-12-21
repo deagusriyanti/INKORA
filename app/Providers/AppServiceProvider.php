@@ -3,6 +3,7 @@
 namespace App\Providers;
 
 use App\Models\CompanySetting;
+use App\Models\Invoice;
 use App\Services\FeatureGateService;
 use Illuminate\Pagination\Paginator;
 use Illuminate\Support\Facades\Blade;
@@ -35,6 +36,21 @@ class AppServiceProvider extends ServiceProvider
                 $company = null;
             }
             $view->with('globalCompany', $company);
+        });
+
+        View::composer('layouts.app', function ($view) {
+            $reminderAlertCount = 0;
+            try {
+                if (Schema::hasTable('invoices')) {
+                    $reminderAlertCount = Invoice::where('payment_status', '!=', 'paid')
+                        ->whereNotNull('due_date')
+                        ->whereDate('due_date', '<=', now()->addDays(3))
+                        ->count();
+                }
+            } catch (\Throwable $e) {
+                $reminderAlertCount = 0;
+            }
+            $view->with('reminderAlertCount', $reminderAlertCount);
         });
     }
 }

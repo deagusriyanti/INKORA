@@ -10,6 +10,9 @@ use App\Http\Controllers\ProductController;
 use App\Http\Controllers\ReportController;
 use App\Http\Controllers\SettingController;
 use Illuminate\Support\Facades\Route;
+use App\Http\Controllers\ReminderController;
+use App\Http\Controllers\ProductionController;
+use App\Http\Controllers\DeliveryController;
 
 Route::get('/', fn () => redirect()->route('login'));
 
@@ -31,7 +34,10 @@ Route::resource('products', ProductController::class);
 Route::resource('orders', OrderController::class);
 
 Route::get('/invoices', [InvoiceController::class, 'index'])->name('invoices.index');
+Route::get('/invoices/create', [InvoiceController::class, 'create'])->name('invoices.create');
+Route::post('/invoices', [InvoiceController::class, 'store'])->name('invoices.store');
 Route::get('/invoices/{invoice}', [InvoiceController::class, 'show'])->name('invoices.show');
+Route::delete('/invoices/{invoice}', [InvoiceController::class, 'destroy'])->name('invoices.destroy');
 Route::get('/invoices/{invoice}/print', [InvoiceController::class, 'print'])->name('invoices.print');
 Route::get('/invoices/{invoice}/pdf', [InvoiceController::class, 'downloadPdf'])->name('invoices.pdf');
 
@@ -50,3 +56,14 @@ Route::delete('/settings/notifications/{reminderSetting}', [SettingController::c
 
 Route::get('/reports', [ReportController::class, 'index'])->name('reports.index');
 Route::get('/reports/export', [ReportController::class, 'export'])->name('reports.export');
+
+Route::get('/reminders', [ReminderController::class, 'index'])->name('reminders.index');
+
+// Modul Produksi
+Route::get('/production', [ProductionController::class, 'index'])->name('production.index');
+Route::post('/production/{order}/status', [ProductionController::class, 'updateStatus'])->name('production.update-status');
+
+// Modul Pengiriman
+Route::get('/deliveries', [DeliveryController::class, 'index'])->name('deliveries.index');
+Route::post('/deliveries', [DeliveryController::class, 'store'])->name('deliveries.store');
+Route::post('/deliveries/{delivery}/status', [DeliveryController::class, 'updateStatus'])->name('deliveries.update-status');

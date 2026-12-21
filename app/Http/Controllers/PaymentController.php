@@ -17,18 +17,30 @@ class PaymentController extends Controller
     {
         if ($redirect = $this->requireAuth()) return $redirect;
 
-        $search = $request->query('search');
+        $search = trim((string) $request->query('search', ''));
+        $paymentMethod = trim((string) $request->query('payment_method', ''));
+
         $payments = Payment::with(['invoice.order.customer', 'creator'])
-            ->when($search, function ($q) use ($search) {
-                $q->whereHas('invoice', fn($i) => $i->where('invoice_number', 'like', "%{$search}%"))
-                  ->orWhereHas('invoice.order.customer', fn($c) => $c->where('customer_name', 'like', "%{$search}%"));
+            ->when($search !== '', function ($q) use ($search) {
+                $q->whereHas('invoice', function ($iq) use ($search) {
+                    $iq->where('invoice_number', 'like', "%{$search}%")
+                        ->orWhereHas('order', function ($oq) use ($search) {
+                            $oq->where('order_number', 'like', "%{$search}%")
+                                ->orWhereHas('customer', function ($cq) use ($search) {
+                                    $cq->where('customer_name', 'like', "%{$search}%");
+                                });
+                        });
+                });
+            })
+            ->when($paymentMethod !== '', function ($q) use ($paymentMethod) {
+                $q->where('payment_method', $paymentMethod);
             })
             ->latest('payment_date')
             ->latest('id')
             ->paginate(12)
             ->withQueryString();
 
-        return view('payments.index', compact('payments', 'search'));
+        return view('payments.index', compact('payments', 'search', 'paymentMethod'));
     }
 
     public function create(Request $request): View|RedirectResponse
